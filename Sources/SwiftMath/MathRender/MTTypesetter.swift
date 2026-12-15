@@ -913,10 +913,11 @@ public class MTTypesetter {
         }
     }
     
-    /// The top-level commas with a statement on each side: a relation at the top level both
-    /// between the comma and the one before it (or the start) and between it and the next (or
-    /// the end). `x = 1, y = 2` has one; a list, `n, k \in \mathbb{N}` or `5,` in a cases row,
-    /// has none.
+    /// The top-level commas with a statement on each side. Before the comma, back to the one
+    /// before it (or the start), there's a relation at the top level; after it, a later part
+    /// has one, so a statement follows, though it may open with a list: `k \le 4, k, j \in
+    /// \mathbb{N}` has one such comma, after the 4. `x = 1, y = 2` has one too; a list, `n, k
+    /// \in \mathbb{N}`, `x = 1, 2` or `5,` in a cases row, has none.
     static func statementCommas(in atoms: [MTMathAtom]) -> Set<Int> {
         var depth = 0
         var commas: [Int] = []
@@ -933,7 +934,8 @@ public class MTTypesetter {
             }
         }
         var result: Set<Int> = []
-        for (n, index) in commas.enumerated() where segmentHasRelation[n] && segmentHasRelation[n + 1] {
+        for (n, index) in commas.enumerated()
+        where segmentHasRelation[n] && segmentHasRelation[(n + 1)...].contains(true) {
             result.insert(index)
         }
         return result

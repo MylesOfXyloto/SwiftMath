@@ -134,7 +134,7 @@ final class MTTypesetterTests: XCTestCase {
     /// The gap after a comma, in mu: how far on the next character starts, less the comma's
     /// own width. The line is one run of text with the gaps in it, so it's measured inside it.
     private func commaGap(_ latex: String, style: MTLineStyle = .display,
-                          separatesStatements: Bool = true) throws -> CGFloat {
+                          separatesStatements: Bool = true, comma number: Int = 0) throws -> CGFloat {
         let mathList = try XCTUnwrap(MTMathListBuilder.build(fromString: latex))
         let display = try XCTUnwrap(MTTypesetter.createLineForMathList(mathList, font: self.font, style: style,
                                                                       separatesStatements: separatesStatements))
@@ -146,7 +146,8 @@ final class MTTypesetterTests: XCTestCase {
         collect(display)
         let line = try XCTUnwrap(lines.first { $0.attributedString?.string.contains(",") == true })
         let text = try XCTUnwrap(line.attributedString)
-        let comma = (text.string as NSString).range(of: ",").location
+        let commas = text.string.utf16.enumerated().filter { $0.element == 0x2C }.map(\.offset)
+        let comma = try XCTUnwrap(commas.dropFirst(number).first)
         // Where each character's glyph is drawn.
         var positions: [Int: CGFloat] = [:]
         let runs = CTLineGetGlyphRuns(CTLineCreateWithAttributedString(text)) as! [CTRun]
@@ -179,6 +180,16 @@ final class MTTypesetterTests: XCTestCase {
         XCTAssertEqual(try commaGap(#"n, k \in \mathbb{N}"#), 3, accuracy: 0.01)
         XCTAssertEqual(try commaGap("a, b, c > 0"), 3, accuracy: 0.01)
         XCTAssertEqual(try commaGap("x = 1, 2"), 3, accuracy: 0.01)
+        XCTAssertEqual(try commaGap("x = 1, 2, 3", comma: 1), 3, accuracy: 0.01)
+    }
+
+    /// A statement can open with a list: the comma before it ends the statement in front, and
+    /// gets the quad; the list's own commas stay thin.
+    func testAStatementOpeningWithAListGetsAQuadBeforeIt() throws {
+        let latex = #"k \le 4, k, j \in \mathbb{N}"#
+        XCTAssertEqual(try commaGap(latex), 18, accuracy: 0.01)
+        XCTAssertEqual(try commaGap(latex, comma: 1), 3, accuracy: 0.01)
+        XCTAssertEqual(try commaGap("x=1, y=2, z=3", comma: 1), 18, accuracy: 0.01)
     }
 
     /// The rows of a table display, top first.

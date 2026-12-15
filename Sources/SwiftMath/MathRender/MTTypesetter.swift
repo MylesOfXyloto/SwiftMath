@@ -913,32 +913,54 @@ public class MTTypesetter {
         }
     }
     
-    /// The top-level commas with a statement on each side. Before the comma, back to the one
-    /// before it (or the start), there's a relation at the top level; after it, a later part
-    /// has one, so a statement follows, though it may open with a list: `k \le 4, k, j \in
-    /// \mathbb{N}` has one such comma, after the 4. `x = 1, y = 2` has one too; a list, `n, k
-    /// \in \mathbb{N}`, `x = 1, 2` or `5,` in a cases row, has none.
+    /// The top-level commas with a statement on each side. A statement is a part of the line,
+    /// between top-level commas, with a relation at the top level. Between two statements, the
+    /// parts with no relation are a list, which ends the first statement or opens the second:
+    /// parts with no letter in them are values, and end the first (`x = 1, 2, y = 3`); from the
+    /// first part with a letter on, they open the second (`k \le 4, k, j \in \mathbb{N}`). The
+    /// comma where the one statement ends and the other starts is a statement comma. `x = 1, y =
+    /// 2` has one; a list, `n, k \in \mathbb{N}`, `x = 1, 2` or `5,` in a cases row, has none.
     static func statementCommas(in atoms: [MTMathAtom]) -> Set<Int> {
         var depth = 0
         var commas: [Int] = []
-        var segmentHasRelation = [false]
+        var hasRelation = [false], hasLetter = [false]
         for (index, atom) in atoms.enumerated() {
             switch atom.type {
             case .open: depth += 1
             case .close: depth = max(0, depth - 1)
-            case .relation where depth == 0: segmentHasRelation[segmentHasRelation.count - 1] = true
+            case .relation where depth == 0: hasRelation[hasRelation.count - 1] = true
             case .punctuation where depth == 0:
                 commas.append(index)
-                segmentHasRelation.append(false)
+                hasRelation.append(false)
+                hasLetter.append(false)
+                continue
             default: break
             }
+            if mentionsLetter(atom) { hasLetter[hasLetter.count - 1] = true }
         }
+        // Part n lies between comma n - 1 and comma n.
         var result: Set<Int> = []
-        for (n, index) in commas.enumerated()
-        where segmentHasRelation[n] && segmentHasRelation[(n + 1)...].contains(true) {
-            result.insert(index)
+        let statements = hasRelation.indices.filter { hasRelation[$0] }
+        for (first, second) in zip(statements, statements.dropFirst()) {
+            let opening = (first + 1 ..< second).first { hasLetter[$0] } ?? second
+            result.insert(commas[opening - 1])
         }
         return result
+    }
+
+    /// Whether an atom shows a letter — a variable, `\alpha` or `\mathbb{N}` — in itself or
+    /// in a fraction, root or group it holds. Its scripts don't count: `2^n` is a value. By
+    /// what's drawn, since by now variables have been made ordinary atoms.
+    private static func mentionsLetter(_ atom: MTMathAtom) -> Bool {
+        func inList(_ list: MTMathList?) -> Bool { list?.atoms.contains(where: mentionsLetter) ?? false }
+        switch atom {
+        case let fraction as MTFraction: return inList(fraction.numerator) || inList(fraction.denominator)
+        case let radical as MTRadical: return inList(radical.radicand)
+        case let inner as MTInner: return inList(inner.innerList)
+        default:
+            guard atom.type == .ordinary || atom.type == .variable else { return false }
+            return atom.nucleus.unicodeScalars.contains { $0.properties.isAlphabetic }
+        }
     }
 
     func getInterElementSpace(_ left: MTMathAtomType, right:MTMathAtomType) -> CGFloat {

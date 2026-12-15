@@ -192,6 +192,20 @@ final class MTTypesetterTests: XCTestCase {
         XCTAssertEqual(try commaGap("x=1, y=2, z=3", comma: 1), 18, accuracy: 0.01)
     }
 
+    /// Values after a statement end it, a number being no one's subject: the quad comes after
+    /// them, before the first part with a letter.
+    func testValuesEndTheStatementBeforeThem() throws {
+        XCTAssertEqual(try commaGap("x = 1, 2, y = 3"), 3, accuracy: 0.01)
+        XCTAssertEqual(try commaGap("x = 1, 2, y = 3", comma: 1), 18, accuracy: 0.01)
+        // A fraction and a power of a number are values too. (Split into several runs of text,
+        // so the commas the rule picks are checked, not the gaps.)
+        let atoms = MTTypesetter.preprocessMathList(
+            MTMathListBuilder.build(fromString: #"x = \frac{1}{2}, 2^n, k, j \in \mathbb{N}"#))
+        let commas = atoms.indices.filter { atoms[$0].type == .punctuation }
+        XCTAssertEqual(MTTypesetter.statementCommas(in: atoms), [commas[1]])
+        XCTAssertEqual(try commaGap(#"x = 1, \alpha, \beta > 0"#), 18, accuracy: 0.01)
+    }
+
     /// The rows of a table display, top first.
     private func tableRows(_ latex: String) throws -> [MTDisplay] {
         let mathList = try XCTUnwrap(MTMathListBuilder.build(fromString: latex))

@@ -231,6 +231,22 @@ final class MTTypesetterTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(middle), width / 2, accuracy: 0.01)
     }
 
+    /// Every sign outside brackets, left to right; the ones inside don't count.
+    func testEveryRelationMiddle() throws {
+        let mathList = try XCTUnwrap(MTMathListBuilder.build(fromString: #"1 = (1 = 1) + 1 \le 1 + 1"#))
+        let display = try XCTUnwrap(MTTypesetter.createLineForMathList(mathList, font: self.font, style: .display))
+        let middles = display.relationMiddles
+        XCTAssertEqual(middles.count, 2)
+        XCTAssertEqual(middles.first, display.firstRelationMiddle)
+        // The second sign sits further across, beyond the bracket.
+        XCTAssertGreaterThan(middles[1], middles[0] + 20)
+        // In a symmetric line, the second sits as far from the right edge as the first from the left.
+        let symmetric = try XCTUnwrap(MTTypesetter.createLineForMathList(
+            try XCTUnwrap(MTMathListBuilder.build(fromString: "1 = 1 = 1")), font: self.font, style: .display))
+        XCTAssertEqual(symmetric.relationMiddles.count, 2)
+        XCTAssertEqual(symmetric.width - symmetric.relationMiddles[1], symmetric.relationMiddles[0], accuracy: 0.01)
+    }
+
     /// No relation sign, or one only inside a part of the expression: nothing to report.
     func testNoRelationMiddle() throws {
         XCTAssertNil(try relationMiddle("x + 1").middle)

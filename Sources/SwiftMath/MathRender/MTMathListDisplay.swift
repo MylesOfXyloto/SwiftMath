@@ -220,10 +220,13 @@ public class MTMathListDisplay : MTDisplay {
     /// regular list this is NSNotFound
     public var index: Int = 0
 
-    /// For a whole expression: how far across it, from its own left edge, the middle of its
-    /// first relation sign outside any brackets lies — the `=` of `f(x) = (x + 1)^2 = …`.
-    /// Nil if it has none, and for any part of an expression.
-    public internal(set) var firstRelationMiddle: CGFloat?
+    /// For a whole expression: how far across it, from its own left edge, the middle of each
+    /// relation sign outside any brackets lies, left to right — both `=` of `f(x) = (x + 1)^2 = …`.
+    /// Empty if it has none, and for any part of an expression.
+    public internal(set) var relationMiddles: [CGFloat] = []
+
+    /// The middle of the first of those signs, or nil if there are none.
+    public var firstRelationMiddle: CGFloat? { relationMiddles.first }
     
     init(withDisplays displays:[MTDisplay], range:NSRange) {
         super.init()

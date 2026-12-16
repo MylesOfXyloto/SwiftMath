@@ -381,12 +381,12 @@ public class MTTypesetter {
     /// Whether the comma placed last is one of those.
     private var lastCommaSeparatesStatements = false
 
-    /// The first relation sign outside brackets in a statement-level line, by its index there.
-    private var firstRelation: Int?
+    /// The relation signs outside brackets in a statement-level line, by their index there.
+    private var outerRelations: Set<Int> = []
 
-    /// Where that sign went: the display of the run of text holding it, by its index among the
-    /// line's displays once the run is laid down, and the sign's characters in that run.
-    private var placedRelation: (display: Int, characters: NSRange)?
+    /// Where those signs went, in order: the display of the run of text holding each, by its index
+    /// among the line's displays once the run is laid down, and the sign's characters in that run.
+    private var placedRelations: [(display: Int, characters: NSRange)] = []
 
     /// The superscript just placed on its own — no subscript with it — and how far it and the
     /// space after it carry the next atom past where it would sit with no script at all.
@@ -442,7 +442,7 @@ public class MTTypesetter {
         let lastAtom = mathList!.atoms.last
         let last = lastAtom?.indexRange ?? NSMakeRange(0, 0)
         let line = MTMathListDisplay(withDisplays: typesetter.displayAtoms, range: NSMakeRange(0, NSMaxRange(last)))
-        line.firstRelationMiddle = typesetter.firstRelationMiddle
+        line.relationMiddles = typesetter.relationMiddles
         return line
     }
     
@@ -554,7 +554,7 @@ public class MTTypesetter {
         var lastType:MTMathAtomType!
         if isStatementLevel {
             statementCommas = Self.statementCommas(in: preprocessed)
-            firstRelation = Self.outsideBrackets(preprocessed).first { preprocessed[$0].type == .relation }
+            outerRelations = Set(Self.outsideBrackets(preprocessed).filter { preprocessed[$0].type == .relation })
         }
         for (index, atom) in preprocessed.enumerated() {
             let superscriptBefore = self.superscriptBefore
@@ -823,9 +823,9 @@ public class MTTypesetter {
                     } else {
                         current = NSAttributedString(string:atom.nucleus)
                     }
-                    if index == firstRelation {
+                    if outerRelations.contains(index) {
                         // The run is laid down as the next display, before anything else is.
-                        placedRelation = (displayAtoms.count, NSMakeRange(currentLine.length, current!.length))
+                        placedRelations.append((displayAtoms.count, NSMakeRange(currentLine.length, current!.length)))
                     }
                     currentLine.append(current!)
                     // add the atom to the current range
@@ -942,9 +942,14 @@ public class MTTypesetter {
         return outside
     }
 
-    /// The middle of the first relation sign, across the line, once the line is typeset.
-    private var firstRelationMiddle: CGFloat? {
-        guard let placedRelation, placedRelation.display < displayAtoms.count,
+    /// The middle of each relation sign, across the line, once the line is typeset.
+    private var relationMiddles: [CGFloat] {
+        placedRelations.compactMap(middle(of:))
+    }
+
+    /// The middle of one placed sign, across the line.
+    private func middle(of placedRelation: (display: Int, characters: NSRange)) -> CGFloat? {
+        guard placedRelation.display < displayAtoms.count,
               let run = displayAtoms[placedRelation.display] as? MTCTLineDisplay,
               let text = run.attributedString else { return nil }
         // Where its first glyph is drawn. Not the caret offset, which Core Text puts halfway into

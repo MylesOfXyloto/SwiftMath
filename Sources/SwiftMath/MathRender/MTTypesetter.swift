@@ -381,6 +381,13 @@ public class MTTypesetter {
     /// Whether the comma placed last is one of those.
     private var lastCommaSeparatesStatements = false
 
+    /// The first relation sign outside brackets in a statement-level line, by its index there.
+    private var firstRelation: Int?
+
+    /// Where that sign went: the display of the run of text holding it, by its index among the
+    /// line's displays once the run is laid down, and the sign's characters in that run.
+    private var placedRelation: (display: Int, characters: NSRange)?
+
     /// The superscript just placed on its own — no subscript with it — and how far it and the
     /// space after it carry the next atom past where it would sit with no script at all.
     /// Read by the next atom only.
@@ -435,6 +442,7 @@ public class MTTypesetter {
         let lastAtom = mathList!.atoms.last
         let last = lastAtom?.indexRange ?? NSMakeRange(0, 0)
         let line = MTMathListDisplay(withDisplays: typesetter.displayAtoms, range: NSMakeRange(0, NSMaxRange(last)))
+        line.firstRelationMiddle = typesetter.firstRelationMiddle
         return line
     }
     
@@ -544,7 +552,10 @@ public class MTTypesetter {
         // convert to a list of DisplayAtoms
         var prevNode:MTMathAtom? = nil
         var lastType:MTMathAtomType!
-        if isStatementLevel { statementCommas = Self.statementCommas(in: preprocessed) }
+        if isStatementLevel {
+            statementCommas = Self.statementCommas(in: preprocessed)
+            firstRelation = Self.outsideBrackets(preprocessed).first { preprocessed[$0].type == .relation }
+        }
         for (index, atom) in preprocessed.enumerated() {
             let superscriptBefore = self.superscriptBefore
             self.superscriptBefore = nil
@@ -812,6 +823,10 @@ public class MTTypesetter {
                     } else {
                         current = NSAttributedString(string:atom.nucleus)
                     }
+                    if index == firstRelation {
+                        // The run is laid down as the next display, before anything else is.
+                        placedRelation = (displayAtoms.count, NSMakeRange(currentLine.length, current!.length))
+                    }
                     currentLine.append(current!)
                     // add the atom to the current range
                     if currentLineIndexRange.location == NSNotFound {
@@ -913,6 +928,47 @@ public class MTTypesetter {
         }
     }
     
+    /// The atoms of a line not inside a pair of brackets it opens and closes, by index: where a
+    /// comma can separate statements, and where a relation sign is the line's own. The brackets
+    /// themselves count as outside.
+    static func outsideBrackets(_ atoms: [MTMathAtom]) -> [Int] {
+        var depth = 0
+        var outside: [Int] = []
+        for (index, atom) in atoms.enumerated() {
+            if atom.type == .close { depth = max(0, depth - 1) }
+            if depth == 0 { outside.append(index) }
+            if atom.type == .open { depth += 1 }
+        }
+        return outside
+    }
+
+    /// The middle of the first relation sign, across the line, once the line is typeset.
+    private var firstRelationMiddle: CGFloat? {
+        guard let placedRelation, placedRelation.display < displayAtoms.count,
+              let run = displayAtoms[placedRelation.display] as? MTCTLineDisplay,
+              let text = run.attributedString else { return nil }
+        // Where its first glyph is drawn. Not the caret offset, which Core Text puts halfway into
+        // the space kerned onto the character before.
+        var start: CGFloat?
+        for glyphRun in CTLineGetGlyphRuns(run.line) as! [CTRun] {
+            let count = CTRunGetGlyphCount(glyphRun)
+            var points = [CGPoint](repeating: .zero, count: count)
+            var indices = [CFIndex](repeating: 0, count: count)
+            CTRunGetPositions(glyphRun, CFRange(location: 0, length: 0), &points)
+            CTRunGetStringIndices(glyphRun, CFRange(location: 0, length: 0), &indices)
+            if let glyph = indices.firstIndex(of: placedRelation.characters.location) {
+                start = points[glyph].x
+                break
+            }
+        }
+        guard let start else { return nil }
+        // The sign's own advance: the space after it is kerned onto it.
+        let sign = NSAttributedString(string: (text.string as NSString).substring(with: placedRelation.characters),
+                                      attributes: [kCTFontAttributeName as NSAttributedString.Key: styleFont.ctFont as Any])
+        let width = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(sign), nil, nil, nil)
+        return run.position.x + start + width / 2
+    }
+
     /// The top-level commas with a statement on each side. A statement is a part of the line,
     /// between top-level commas, with a relation at the top level. Between two statements, the
     /// parts with no relation are a list, which ends the first statement or opens the second:
@@ -921,20 +977,18 @@ public class MTTypesetter {
     /// comma where the one statement ends and the other starts is a statement comma. `x = 1, y =
     /// 2` has one; a list, `n, k \in \mathbb{N}`, `x = 1, 2` or `5,` in a cases row, has none.
     static func statementCommas(in atoms: [MTMathAtom]) -> Set<Int> {
-        var depth = 0
+        let outside = Set(outsideBrackets(atoms))
         var commas: [Int] = []
         var hasRelation = [false], hasLetter = [false]
         for (index, atom) in atoms.enumerated() {
-            switch atom.type {
-            case .open: depth += 1
-            case .close: depth = max(0, depth - 1)
-            case .relation where depth == 0: hasRelation[hasRelation.count - 1] = true
-            case .punctuation where depth == 0:
-                commas.append(index)
-                hasRelation.append(false)
-                hasLetter.append(false)
-                continue
-            default: break
+            if outside.contains(index) {
+                if atom.type == .relation { hasRelation[hasRelation.count - 1] = true }
+                if atom.type == .punctuation {
+                    commas.append(index)
+                    hasRelation.append(false)
+                    hasLetter.append(false)
+                    continue
+                }
             }
             if mentionsLetter(atom) { hasLetter[hasLetter.count - 1] = true }
         }

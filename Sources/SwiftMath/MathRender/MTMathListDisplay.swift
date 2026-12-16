@@ -219,6 +219,11 @@ public class MTMathListDisplay : MTDisplay {
     /// If a subscript or superscript this denotes the location in the parent MTList. For a
     /// regular list this is NSNotFound
     public var index: Int = 0
+
+    /// For a whole expression: how far across it, from its own left edge, the middle of its
+    /// first relation sign outside any brackets lies — the `=` of `f(x) = (x + 1)^2 = …`.
+    /// Nil if it has none, and for any part of an expression.
+    public internal(set) var firstRelationMiddle: CGFloat?
     
     init(withDisplays displays:[MTDisplay], range:NSRange) {
         super.init()

@@ -206,6 +206,38 @@ final class MTTypesetterTests: XCTestCase {
         XCTAssertEqual(try commaGap(#"x = 1, \alpha, \beta > 0"#), 18, accuracy: 0.01)
     }
 
+    /// Where the middle of an expression's first relation sign lies, typeset as a whole.
+    private func relationMiddle(_ latex: String) throws -> (middle: CGFloat?, width: CGFloat) {
+        let mathList = try XCTUnwrap(MTMathListBuilder.build(fromString: latex))
+        let display = try XCTUnwrap(MTTypesetter.createLineForMathList(mathList, font: self.font, style: .display))
+        return (display.firstRelationMiddle, display.width)
+    }
+
+    /// The middle of the first relation sign: halfway across when both sides match.
+    func testFirstRelationMiddle() throws {
+        let (middle, width) = try relationMiddle("1 = 1")
+        XCTAssertEqual(try XCTUnwrap(middle), width / 2, accuracy: 0.01)
+        // Only the first sign counts, wherever the others are.
+        XCTAssertEqual(try XCTUnwrap(relationMiddle("1 = 1 + 2 \\le 33").middle), try XCTUnwrap(middle),
+                       accuracy: 0.01)
+        // Any relation sign, not only =.
+        let lessOrEqual = try relationMiddle(#"1 \le 1"#)
+        XCTAssertEqual(try XCTUnwrap(lessOrEqual.middle), lessOrEqual.width / 2, accuracy: 0.01)
+    }
+
+    /// A sign inside brackets isn't the expression's own: here the one between them is.
+    func testRelationInsideBracketsIsSkipped() throws {
+        let (middle, width) = try relationMiddle("(1 = 1) = (1 = 1)")
+        XCTAssertEqual(try XCTUnwrap(middle), width / 2, accuracy: 0.01)
+    }
+
+    /// No relation sign, or one only inside a part of the expression: nothing to report.
+    func testNoRelationMiddle() throws {
+        XCTAssertNil(try relationMiddle("x + 1").middle)
+        XCTAssertNil(try relationMiddle(#"\frac{1 = 1}{2}"#).middle)
+        XCTAssertNil(try relationMiddle("f(x = 1)").middle)
+    }
+
     /// The rows of a table display, top first.
     private func tableRows(_ latex: String) throws -> [MTDisplay] {
         let mathList = try XCTUnwrap(MTMathListBuilder.build(fromString: latex))
